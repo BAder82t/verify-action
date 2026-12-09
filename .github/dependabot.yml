@@ -4,3 +4,9 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # upload-artifact v7 fails against act's artifact server, which test/run-act-tests.sh uses (#3), and v6 and
+      # later need runner 2.327.1 or newer. v4 is supported and does what this Action needs. A major upgrade is a
+      # deliberate change, made by hand with the act harness run; minor and patch updates within v4 still come through.
+      - dependency-name: actions/upload-artifact
+        update-types: ["version-update:semver-major"]
