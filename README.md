@@ -6,10 +6,11 @@ The service generates its own test programs, runs them through your library in a
 network, checks every operation against an independently computed high-precision reference, and reports the
 operation that broke with a small program that reproduces it. You write no tests and no configuration.
 
-It has found and publicly reported real bugs in
-[Lattigo v6.2.0](https://github.com/tuneinsight/lattigo/issues/581) and
-[OpenFHE v1.5.1](https://github.com/openfheorg/openfhe-development/issues/1339), both of which return wrong
-answers with no error raised.
+It has found and publicly reported a bug in
+[OpenFHE v1.5.1](https://github.com/openfheorg/openfhe-development/issues/1339), which returns a wrong answer
+with no error raised. That issue is closed as completed. It has also reported a result outside tolerance in
+[Lattigo v6.2.0](https://github.com/tuneinsight/lattigo/issues/581), again with no error raised. That report is
+open and the Lattigo maintainers have not yet confirmed it as a bug.
 
 ## Status: private pilot
 
