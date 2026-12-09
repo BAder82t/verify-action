@@ -1,5 +1,6 @@
-# End-to-end test of the Action (client/action.yml) under act, against the stub API started inside the job.
-# Driven by client/test/run-act-tests.sh; not a CI workflow of its own (it lives outside .github/workflows).
+# End-to-end test of the Action under act, against the stub API started inside the job. Driven by
+# test/run-act-tests.sh, which stages a copy of the Action as client/ in a throwaway repository and runs this
+# workflow there; not a CI workflow of its own (it lives outside .github/workflows).
 #
 # The "minimal" step is exactly what a customer writes (SPEC v0.3): the action with only `token`. The service URL
 # comes from the workflow-level VBV_API_URL, which here points at the stub. The "configured" step runs instead
