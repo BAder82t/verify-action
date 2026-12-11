@@ -10,8 +10,8 @@ It holds one secret, your VaultBytes Verify token. It reads the workflow's own m
 
 ## How to use it safely
 
-1. **Pin to a full commit SHA, not a tag.** A tag name such as `v0` or `v0.2.2` can be moved; a commit SHA cannot. Use the SHA shown on the release page and keep the version in a comment:
-   `uses: BAder82t/verify-action@<40-character SHA> # v0.2.2`
+1. **Pin to a full commit SHA, not a tag.** A tag name such as `v0` or `v0.2.3` can be moved; a commit SHA cannot. Use the SHA shown on the release page and keep the version in a comment:
+   `uses: BAder82t/verify-action@<40-character SHA> # v0.2.3`
    Let Dependabot (`package-ecosystem: github-actions`) propose updates, and review each one.
 2. **Give the workflow the smallest token.** Add `permissions: contents: read` at the top of the workflow. The Action needs no other GitHub permission.
 3. **Run it on `push` and `pull_request` only.** GitHub withholds secrets from pull requests that come from forks, so the check does not run for them and no fork author can read the token. Do not use `pull_request_target` or `workflow_run` with this secret. The Action refuses to start on those two events, before it reads the token.
@@ -36,9 +36,9 @@ The token is passed to the step as an environment variable, masked in the log wi
 Releases are built by the `release` workflow from an annotated tag. Each release carries a source archive, its SHA-256 checksum and a Sigstore build-provenance attestation. To check one:
 
 ```
-gh release download v0.2.2 --repo BAder82t/verify-action
-sha256sum -c verify-action-v0.2.2.tar.gz.sha256
-gh attestation verify verify-action-v0.2.2.tar.gz --repo BAder82t/verify-action
+gh release download v0.2.3 --repo BAder82t/verify-action
+sha256sum -c verify-action-v0.2.3.tar.gz.sha256
+gh attestation verify verify-action-v0.2.3.tar.gz --repo BAder82t/verify-action
 ```
 
 The commit that the release points at is printed in the release notes. That is the value to pin.
