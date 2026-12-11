@@ -4,7 +4,8 @@ Checks that an FHE library computes the right answer, on every push.
 
 The service generates its own test programs, runs them through your library in an isolated sandbox with no
 network, checks every operation against an independently computed high-precision reference, and reports the
-operation that broke with a small program that reproduces it. You write no tests and no configuration.
+operation, the step and the API call that broke, with the id of the first failing program. You write no tests and
+no configuration.
 
 It has found and publicly reported a bug in
 [OpenFHE v1.5.1](https://github.com/openfheorg/openfhe-development/issues/1339), which returns a wrong answer
@@ -35,12 +36,12 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
-      - uses: BAder82t/verify-action@<40-character commit SHA of the release> # v0.2.1
+      - uses: BAder82t/verify-action@<40-character commit SHA of the release> # v0.2.2
         with:
           token: ${{ secrets.VBV_TOKEN }}
 ```
 
-A tag such as `v0.2.1` can be moved, a commit SHA cannot. The release page shows the SHA to use.
+A tag such as `v0.2.2` can be moved, a commit SHA cannot. The release page shows the SHA to use.
 
 Everything else is detected: the repository and commit come from the push, and the library and its version are
 detected from your tree. The test programs, the parameters and the tolerance are chosen by the service and fixed
