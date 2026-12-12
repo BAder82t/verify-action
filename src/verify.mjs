@@ -356,9 +356,27 @@ async function request(cfg, method, path, body, log) {
   return { transient, status: res.status, json, retryAfter, serverMsg: scrub(serverMsg, cfg.token) };
 }
 
+// A 403 is not a bad token: the service accepted the token and refused this request. For a paid plan that is
+// usually because the repository is not one the subscription covers. Calling it "token rejected" would send the
+// customer to replace a token that works. Known refusal codes get a plain explanation; any other 403 shows the
+// service's own (scrubbed) message.
+const REFUSALS = {
+  repository_not_entitled: "this repository is not registered on the subscription, or the subscription already covers "
+    + "as many repositories as it allows. Ask VaultBytes to add this repository; the token itself does not need replacing.",
+  no_active_subscription: "the token's account has no active subscription that covers this repository. Check the "
+    + "subscription with VaultBytes; the token itself does not need replacing.",
+};
+
 function fatalForStatus(r, what) {
-  if (r.status === 401 || r.status === 403) {
-    return new ActionError("auth", `authentication failed (HTTP ${r.status}) on ${what}: the token was rejected. Check that the repository secret holds a current VaultBytes Verify token (it may have been revoked).`);
+  if (r.status === 401) {
+    return new ActionError("auth", `authentication failed (HTTP 401) on ${what}: the token was rejected. Check that the repository secret holds a current VaultBytes Verify token (it may have been revoked).`);
+  }
+  if (r.status === 403) {
+    const code = r.json && typeof r.json === "object" && typeof r.json.error === "string" ? r.json.error : "";
+    if (Object.hasOwn(REFUSALS, code)) {
+      return new ActionError("auth", `${what} was refused (HTTP 403: ${code}): the token was accepted, but ${REFUSALS[code]}`);
+    }
+    return new ActionError("auth", `${what} was refused (HTTP 403): the token was accepted, but the service does not permit this request${r.serverMsg ? ": " + r.serverMsg : "."}`);
   }
   if (r.status === 404) return new ActionError("api", `${what}: not found (HTTP 404). Check input 'api-url'.`);
   return new ActionError("api", `${what} was rejected (HTTP ${r.status})${r.serverMsg ? ": " + r.serverMsg : ""}`);

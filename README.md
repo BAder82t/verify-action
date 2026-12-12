@@ -43,6 +43,10 @@ jobs:
 
 A tag such as `v0.2.3` can be moved, a commit SHA cannot. The release page shows the SHA to use.
 
+A token for a paid plan covers the repositories registered on its subscription. A run from any other repository
+fails with `HTTP 403: repository_not_entitled`. That does not mean the token is wrong: ask VaultBytes to add the
+repository.
+
 Everything else is detected: the repository and commit come from the push, and the library and its version are
 detected from your tree. The test programs, the parameters and the tolerance are chosen by the service and fixed
 per version, so a run cannot be tuned into passing.
