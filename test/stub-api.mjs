@@ -13,6 +13,9 @@
 //   vbvtest_internal_* like pass, but the result also carries internal fields (kit_commit, seal.seal_commit)
 //   vbvtest_refused_* done, verdict REFUSED, counts null, a short reason (SPEC v0.2: fetch exited 3)
 //   vbvtest_hostile_* REFUSED whose reason, gaps, kit_version and report_url carry HTML/Markdown injection
+//   vbvtest_unregistered_* POST answers 403 {"error": "repository_not_entitled"} (valid token, repository not covered)
+//   vbvtest_nosub_*   POST answers 403 {"error": "no_active_subscription"}
+//   vbvtest_forbidden_* POST answers 403 with an unknown code whose text carries HTML/Markdown injection
 //   anything else     401 {"error": "invalid token"}
 // The request body is validated against the SPEC job shape; a malformed body gets 400, so a passing arm also
 // proves that the Action sends a conforming request. The stub never logs the token: only a short hash of it.
@@ -38,7 +41,7 @@ const newJobId = () => "j_" + Array.from({ length: 26 }, () => CROCKFORD[randomI
 const tokenHash = (t) => createHash("sha256").update(t).digest("hex").slice(0, 12);
 
 function scenarioOf(token) {
-  const m = /^vbvtest_(pass|fail|error|slow|flaky|internal|refused|hostile)_[A-Za-z0-9]{8,64}$/.exec(token);
+  const m = /^vbvtest_(pass|fail|error|slow|flaky|internal|refused|hostile|unregistered|nosub|forbidden)_[A-Za-z0-9]{8,64}$/.exec(token);
   return m ? m[1] : null;
 }
 
@@ -158,7 +161,13 @@ const server = createServer((req, res) => {
     } else if (req.method === "POST" && url.pathname === "/v1/jobs") {
       const f = flaky.get(token) || { postFailed: false, getFailed: false };
       flaky.set(token, f);
-      if (scenario === "flaky" && !f.postFailed) {
+      if (scenario === "unregistered") {
+        code = send(res, 403, { error: "repository_not_entitled", detail: "github.com/acme/fhe-lib is not registered on this subscription" });
+      } else if (scenario === "nosub") {
+        code = send(res, 403, { error: "no_active_subscription", detail: "no active subscription" });
+      } else if (scenario === "forbidden") {
+        code = send(res, 403, { error: "<img src=x onerror=alert(6)>](javascript:alert(7))" });
+      } else if (scenario === "flaky" && !f.postFailed) {
         f.postFailed = true;
         code = send(res, 503, { error: "temporarily unavailable" }, { "Retry-After": "1" });
       } else {

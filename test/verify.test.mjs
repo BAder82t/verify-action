@@ -327,8 +327,40 @@ describe("against the stub API", () => {
   it("a rejected token fails clearly and does not echo it", async () => {
     const r = await arm(null);
     assert.equal(r.outputs.decision, "fail");
-    assert.match(r.outputs.reason, /^auth: authentication failed \(HTTP 401\)/);
+    assert.match(r.outputs.reason, /^auth: authentication failed \(HTTP 401\) on job submission: the token was rejected/);
     assert.equal(r.outputs["result-path"], "");
+    assert.ok(!r.all.includes(r.token));
+  });
+
+  // A 403 means the token was accepted and the request refused. It must never tell the customer to replace the token.
+  for (const [scenario, code, hint] of [
+    ["unregistered", "repository_not_entitled", /this repository is not registered on the subscription/],
+    ["nosub", "no_active_subscription", /no active subscription that covers this repository/],
+  ]) {
+    it(`a 403 ${code} says the token was accepted and why the repository was refused`, async () => {
+      const r = await arm(scenario);
+      assert.equal(r.outputs.decision, "fail");
+      assert.equal(r.outputs["job-id"], "");
+      assert.match(r.outputs.reason, new RegExp(`^auth: job submission was refused \\(HTTP 403: ${code}\\): the token was accepted, but `));
+      assert.match(r.outputs.reason, hint);
+      assert.match(r.outputs.reason, /the token itself does not need replacing/);
+      assert.doesNotMatch(r.all, /token was rejected|authentication failed|may have been revoked/);
+      assert.ok(r.lines.some((l) => l.startsWith("::error title=VaultBytes Verify::job submission was refused (HTTP 403")));
+      assert.ok(!r.all.includes(r.token));
+    });
+  }
+
+  it("an unknown 403 shows the service's message, escaped, and still does not blame the token", async () => {
+    const r = await arm("forbidden");
+    assert.equal(r.outputs.decision, "fail");
+    assert.match(r.outputs.reason, /^auth: job submission was refused \(HTTP 403\): the token was accepted, but the service does not permit this request: /);
+    assert.doesNotMatch(r.all, /token was rejected|may have been revoked/);
+    // positive control: the stub really sends the injection attempt
+    const raw = await (await fetch(`http://127.0.0.1:${port}/v1/jobs`, { method: "POST",
+      headers: { Authorization: `Bearer vbvtest_forbidden_${nonce()}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ target: { kind: "git", url: "https://github.com/a/b.git", ref: "", commit: SHA } }) })).text();
+    assert.match(raw, /<img src=x onerror=alert\(6\)>/);
+    for (const bad of ["<img", "](javascript:"]) assert.ok(!r.summary.includes(bad), `summary contains raw ${bad}`);
     assert.ok(!r.all.includes(r.token));
   });
 
