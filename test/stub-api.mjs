@@ -132,9 +132,14 @@ function view(job, origin) {
   };
 }
 
+// send() only prepares the reply; the request handler writes the log line first and then replies. A client that
+// has its response can then rely on the log already holding that request. Replying first let a test read the log
+// before the stub (a separate process) had appended the previous test's last request.
 function send(res, code, body, headers = {}) {
-  res.writeHead(code, { "Content-Type": "application/json", ...headers });
-  res.end(JSON.stringify(body));
+  res.vbvReply = () => {
+    res.writeHead(code, { "Content-Type": "application/json", ...headers });
+    res.end(JSON.stringify(body));
+  };
   return code;
 }
 
@@ -208,6 +213,7 @@ const server = createServer((req, res) => {
     let bodyKeys = null;
     try { bodyKeys = req.method === "POST" ? Object.keys(JSON.parse(raw)) : null; } catch { bodyKeys = null; }
     log({ method: req.method, path: url.pathname, status: code, scenario, body_keys: bodyKeys, token_sha256_12: token ? tokenHash(token) : null });
+    res.vbvReply();
   });
 });
 
