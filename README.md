@@ -36,12 +36,12 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
-      - uses: BAder82t/verify-action@<40-character commit SHA of the release> # v0.2.3
+      - uses: BAder82t/verify-action@<40-character commit SHA of the release> # v0.2.4
         with:
           token: ${{ secrets.VBV_TOKEN }}
 ```
 
-A tag such as `v0.2.3` can be moved, a commit SHA cannot. The release page shows the SHA to use.
+A tag such as `v0.2.4` can be moved, a commit SHA cannot. The release page shows the SHA to use.
 
 A token for a paid plan covers the repositories registered on its subscription. A run from any other repository
 fails with `HTTP 403: repository_not_entitled`. That does not mean the token is wrong: ask VaultBytes to add the
