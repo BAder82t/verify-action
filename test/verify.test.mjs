@@ -154,10 +154,15 @@ describe("pure helpers", () => {
     assert.throws(() => readConfig({ ...env, VBV_LIBRARY: "customer" }), /auto, lattigo, openfhe or custom/);
   });
 
-  it("needs only a token: library, suite, options are auto and omitted; fail-on defaults to FAIL", () => {
+  it("needs only a token: library, suite, options are auto and omitted; fail-on defaults to ERROR", () => {
     const { env } = baseEnv({ VBV_API_URL: "https://x.example", VBV_TOKEN: "t0k3n-abcdef" });
     const cfg = readConfig(env);
-    assert.equal(cfg.failOn, "FAIL");
+    assert.equal(cfg.failOn, "ERROR");
+    assert.equal(readConfig({ ...env, VBV_FAIL_ON: "" }).failOn, "ERROR"); // `fail-on: ""` in a workflow
+    assert.equal(readConfig({ ...env, VBV_FAIL_ON: "FAIL" }).failOn, "FAIL");
+    // action.yml always passes its own default, so that is the one customers get: the two must agree
+    const yml = readFileSync(join(HERE, "..", "action.yml"), "utf8");
+    assert.equal(yml.match(/^  fail-on:\n(?:    .*\n)*?    default: (\w+)$/m)[1], cfg.failOn);
     assert.deepEqual(Object.keys(jobBody(cfg)), ["target"]);
     assert.deepEqual(jobBody(cfg).target, { kind: "git", url: "https://github.com/acme/fhe-lib.git", ref: "refs/heads/main", commit: SHA });
     const chosen = jobBody(readConfig({ ...env, VBV_LIBRARY: "openfhe", VBV_SUITE: "ckks-core-v0", VBV_JOB_TIMEOUT_SECONDS: "600" }));
@@ -275,23 +280,24 @@ describe("against the stub API", () => {
     }
   });
 
-  it("ERROR verdict warns by default (fail-on FAIL) and fails under fail-on ERROR", async () => {
-    const strict = await arm("error", { VBV_FAIL_ON: "ERROR" });
-    assert.equal(strict.outputs.decision, "fail");
-    assert.equal(strict.outputs.status, "error");
+  it("ERROR verdict fails by default, and only warns under fail-on FAIL", async () => {
     const byDefault = await arm("error");
-    assert.equal(byDefault.outputs.decision, "pass");
-    assert.ok(byDefault.lines.some((l) => l.startsWith("::warning ")));
+    assert.equal(byDefault.outputs.decision, "fail");
+    assert.equal(byDefault.outputs.status, "error");
+    assert.ok(byDefault.lines.some((l) => l.startsWith("::error ")));
+    const lenient = await arm("error", { VBV_FAIL_ON: "FAIL" });
+    assert.equal(lenient.outputs.decision, "pass");
+    assert.ok(lenient.lines.some((l) => l.startsWith("::warning ")));
   });
 
-  it("REFUSED (SPEC v0.2) fails under fail-on ERROR, warns by default, and shows the reason", async () => {
-    const strict = await arm("refused", { VBV_FAIL_ON: "ERROR" });
-    assert.equal(strict.outputs.verdict, "REFUSED");
-    assert.equal(strict.outputs.decision, "fail");
-    assert.match(strict.summary, /\| Reason \| commit not found at the URL \|/);
-    assert.match(strict.summary, /\| Cases \| n\/a \|/);
+  it("REFUSED (SPEC v0.2) fails by default, only warns under fail-on FAIL, and shows the reason", async () => {
     const byDefault = await arm("refused");
-    assert.equal(byDefault.outputs.decision, "pass");
+    assert.equal(byDefault.outputs.verdict, "REFUSED");
+    assert.equal(byDefault.outputs.decision, "fail");
+    assert.match(byDefault.summary, /\| Reason \| commit not found at the URL \|/);
+    assert.match(byDefault.summary, /\| Cases \| n\/a \|/);
+    const lenient = await arm("refused", { VBV_FAIL_ON: "FAIL" });
+    assert.equal(lenient.outputs.decision, "pass");
   });
 
   it("renders hostile server text inert (HTML, Markdown links, table pipes, bad report URL)", async () => {
@@ -321,7 +327,7 @@ describe("against the stub API", () => {
     assert.equal(reasonRow.replace(/\\\|/g, "").split("|").length, 4, "reason must stay in one table cell");
     assert.match(r.summary, /not a plain URL on the API's origin; it is not shown/);
     assert.equal(r.outputs["report-url"], "");
-    assert.equal(r.outputs.decision, "pass"); // REFUSED under the default fail-on FAIL: a warning, not a failure
+    assert.equal(r.outputs.decision, "fail"); // REFUSED under the default fail-on ERROR
   });
 
   it("a rejected token fails clearly and does not echo it", async () => {

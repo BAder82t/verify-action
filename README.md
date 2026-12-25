@@ -56,6 +56,20 @@ per version, so a run cannot be tuned into passing.
 See [`action.yml`](action.yml). `token` is the only required one. `library`, `suite`, `fail-on`, `api-url`,
 `timeout-seconds`, `poll-interval-seconds` and `job-timeout-seconds` all have defaults.
 
+`fail-on` decides what turns the check red:
+
+| Verdict | Meaning | `fail-on: ERROR` (default) | `fail-on: FAIL` |
+| --- | --- | --- | --- |
+| `PASS` | the library was checked and every result was within tolerance | passes | passes |
+| `FAIL` | the library was checked and a result was outside tolerance | fails | fails |
+| `ERROR` | the check could not be completed, so nothing was verified | **fails** | passes, with a warning |
+| `REFUSED` | the job was not accepted for checking, so nothing was verified | **fails** | passes, with a warning |
+
+With `fail-on: FAIL`, a green check does not mean that anything was verified. A timeout, a rejected token or an API
+error fails the check under either setting.
+
+The default was `FAIL` up to v0.2.4. See [`CHANGELOG.md`](CHANGELOG.md) before you upgrade.
+
 ## Security
 
 The Action holds your service token and runs in your CI, so how it is pinned, what it may do and what it talks to
