@@ -57,7 +57,7 @@ export function readConfig(env) {
   if (!LIBRARIES.has(library)) throw new ActionError("config", "input 'library' must be auto, lattigo, openfhe or custom");
   const suite = (env.VBV_SUITE ?? "").trim() || "auto";
   if (!SUITE_RE.test(suite)) throw new ActionError("config", "input 'suite' is not a valid suite name");
-  const failOn = (env.VBV_FAIL_ON ?? "").trim().toUpperCase() || "FAIL"; // SPEC v0.3 default
+  const failOn = (env.VBV_FAIL_ON ?? "").trim().toUpperCase() || "ERROR"; // same default as action.yml
   if (failOn !== "FAIL" && failOn !== "ERROR") throw new ActionError("config", "input 'fail-on' must be FAIL or ERROR");
   const reportLink = (env.VBV_REPORT_LINK ?? "").trim().toLowerCase() || "auto";
   if (!["auto", "always", "never"].includes(reportLink)) throw new ActionError("config", "input 'report-link' must be auto, always or never");
@@ -220,8 +220,8 @@ export function parseRetryAfter(value) {
   return Number.isFinite(t) ? Math.max(0, Math.min(300, (t - Date.now()) / 1000)) : 0;
 }
 
-// The pass/fail decision. FAIL always fails. ERROR and REFUSED fail unless fail-on is FAIL. Anything the action
-// cannot interpret fails (fail closed).
+// The pass/fail decision. FAIL always fails. ERROR and REFUSED (nothing was verified) fail too, unless the workflow
+// asks for fail-on: FAIL. Anything the action cannot interpret fails (fail closed).
 export function decide(verdict, failOn) {
   if (verdict === "PASS") return { pass: true, level: "notice" };
   if (verdict === "FAIL") return { pass: false, level: "error" };

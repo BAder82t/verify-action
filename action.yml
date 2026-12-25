@@ -27,10 +27,11 @@ inputs:
     default: auto
   fail-on:
     description: >-
-      FAIL (default) fails the check only on a correctness failure; ERROR and REFUSED become warnings. ERROR also
-      fails on ERROR and REFUSED. A timeout, a rejected token or an API error always fails.
+      ERROR (default) fails the check on FAIL, ERROR and REFUSED, so a run that verified nothing never shows as
+      passed. FAIL fails it only on a correctness failure; ERROR and REFUSED become warnings and the check passes. A
+      timeout, a rejected token or an API error always fails.
     required: false
-    default: FAIL
+    default: ERROR
   timeout-seconds:
     description: How long to wait for the job to finish, including queueing, before failing.
     required: false

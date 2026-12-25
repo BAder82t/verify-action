@@ -136,14 +136,14 @@ run_arm bad-token "revoked_$(nonce)" nonzero "$M" "$M" "$LOCAL" no no \
   'authentication failed \(HTTP 401\)' 'decision=fail' 'Job failed'
 run_arm timeout "vbvtest_slow_$(nonce)" nonzero "$M" 6 "$LOCAL" no no \
   'timeout: timed out after 6 s waiting for job j_' 'decision=fail' 'Job failed'
-run_arm error-verdict-default "vbvtest_error_$(nonce)" 0 "$M" "$M" "$LOCAL" no yes \
-  'form=minimal .*verdict=ERROR decision=pass' '::warning' 'Job succeeded'
-run_arm error-verdict-strict "vbvtest_error_$(nonce)" nonzero ERROR "$M" "$LOCAL" no yes \
-  'verdict=ERROR decision=fail' 'Job failed'
-run_arm refused-default "vbvtest_refused_$(nonce)" 0 "$M" "$M" "$LOCAL" no yes \
-  'form=minimal .*verdict=REFUSED decision=pass' '\| Reason \| commit not found at the URL \|' 'Job succeeded'
-run_arm refused-strict "vbvtest_refused_$(nonce)" nonzero ERROR "$M" "$LOCAL" no yes \
-  'verdict=REFUSED decision=fail' 'Job failed'
+run_arm error-verdict-default "vbvtest_error_$(nonce)" nonzero "$M" "$M" "$LOCAL" no yes \
+  'form=minimal .*verdict=ERROR decision=fail' 'Job failed'
+run_arm error-verdict-lenient "vbvtest_error_$(nonce)" 0 FAIL "$M" "$LOCAL" no yes \
+  'form=configured .*verdict=ERROR decision=pass' '::warning' 'Job succeeded'
+run_arm refused-default "vbvtest_refused_$(nonce)" nonzero "$M" "$M" "$LOCAL" no yes \
+  'form=minimal .*verdict=REFUSED decision=fail' '\| Reason \| commit not found at the URL \|' 'Job failed'
+run_arm refused-lenient "vbvtest_refused_$(nonce)" 0 FAIL "$M" "$LOCAL" no yes \
+  'form=configured .*verdict=REFUSED decision=pass' 'Job succeeded'
 run_arm transient-retry "vbvtest_flaky_$(nonce)" 0 "$M" "$M" "$LOCAL" no yes \
   'HTTP 503 from POST /v1/jobs: will retry' 'HTTP 429 from GET' 'verdict=PASS decision=pass'
 run_arm insecure-url "vbvtest_pass_$(nonce)" nonzero "$M" "$M" "http://verify.example.com" no no \
@@ -156,8 +156,8 @@ ARM_REPO="$REPO"
 run_arm internal-fields-stripped "vbvtest_internal_$(nonce)" 0 "$M" "$M" "$LOCAL" no yes \
   'E2E-KIT-VERSION 0\.1\.0$' 'E2E-RESULT-KEYS .*seal\.plan_sha256' 'verdict=PASS decision=pass' \
   '!kit_commit' '!seal_commit' '!internal-host-7' '!167340203f220e05'
-run_arm hostile-text-inert "vbvtest_hostile_$(nonce)" 0 "$M" "$M" "$LOCAL" no yes \
-  'verdict=REFUSED decision=pass' "not a plain URL on the API's origin" '\| Reason \| bad &lt;img' \
+run_arm hostile-text-inert "vbvtest_hostile_$(nonce)" nonzero "$M" "$M" "$LOCAL" no yes \
+  'verdict=REFUSED decision=fail' "not a plain URL on the API's origin" '\| Reason \| bad &lt;img' \
   'comparison not performed \(&lt;img src=y' \
   '!<img src' '!<script>' '!\]\(javascript:' '!<b>bold' '!evil\.example/r\)' '!injected-by-server'
 run_arm leak-control "vbvtest_pass_$(nonce)" 0 "$M" "$M" "$LOCAL" yes yes \
