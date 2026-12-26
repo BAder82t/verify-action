@@ -7,7 +7,10 @@
 // its whole output for that token and prove it was never printed:
 //   vbvtest_pass_*    queued -> running -> done, verdict PASS (with one informational gap)
 //   vbvtest_fail_*    ... done, verdict FAIL
-//   vbvtest_error_*   ... status "error", verdict ERROR (build failure in the sandbox)
+//   vbvtest_error_*   ... status "error", verdict ERROR (older service), no error_reason
+//   vbvtest_timelimit_* status "error" exactly as the live service answers it: result null, error_reason
+//                     time_limit_exceeded
+//   vbvtest_badreason_* like timelimit, but error_reason carries HTML/Markdown, a workflow command and the token
 //   vbvtest_slow_*    stays "running" forever (drives the timeout arm)
 //   vbvtest_flaky_*   POST answers 503 + Retry-After once, GET answers 429 once, then behaves like pass
 //   vbvtest_internal_* like pass, but the result also carries internal fields (kit_commit, seal.seal_commit)
@@ -41,7 +44,7 @@ const newJobId = () => "j_" + Array.from({ length: 26 }, () => CROCKFORD[randomI
 const tokenHash = (t) => createHash("sha256").update(t).digest("hex").slice(0, 12);
 
 function scenarioOf(token) {
-  const m = /^vbvtest_(pass|fail|error|slow|flaky|internal|refused|hostile|unregistered|nosub|forbidden)_[A-Za-z0-9]{8,64}$/.exec(token);
+  const m = /^vbvtest_(pass|fail|error|slow|flaky|internal|refused|hostile|timelimit|badreason|unregistered|nosub|forbidden)_[A-Za-z0-9]{8,64}$/.exec(token);
   return m ? m[1] : null;
 }
 
@@ -60,7 +63,7 @@ function validateSpec(b) {
     const o = b.options;
     if (!o || typeof o !== "object") return "options must be an object";
     if ("worst_case" in o && typeof o.worst_case !== "boolean") return "options.worst_case must be a boolean";
-    if ("timeout_s" in o && (!Number.isInteger(o.timeout_s) || o.timeout_s < 60 || o.timeout_s > 3600)) return "options.timeout_s must be 60..3600";
+    if ("timeout_s" in o && (!Number.isInteger(o.timeout_s) || o.timeout_s < 600 || o.timeout_s > 3600)) return "options.timeout_s must be 600..3600";
     const extraO = Object.keys(o).filter((k) => !["worst_case", "timeout_s"].includes(k));
     if (extraO.length) return "unexpected options: " + extraO.join(",");
   }
@@ -121,6 +124,13 @@ function view(job, origin) {
   const base = { job_id: job.id, status: "queued", result: null, report_url: null };
   if (job.scenario === "slow") return { ...base, status: job.polls < 2 ? "queued" : "running" };
   if (job.polls < 2) return { ...base, status: "running" };
+  if (job.scenario === "timelimit") {
+    return { ...base, status: "error", error_reason: { code: "time_limit_exceeded", message: "The scan reached its time limit of "
+      + "600 seconds before it finished. Set a higher timeout_s (up to 3600) and run it again." } };
+  }
+  if (job.scenario === "badreason") {
+    return { ...base, status: "error", error_reason: { code: HOSTILE.errorCode, message: `${job.owner} ${HOSTILE.errorMessage}` } };
+  }
   const verdict = { pass: "PASS", flaky: "PASS", internal: "PASS", fail: "FAIL", error: "ERROR", refused: "REFUSED", hostile: "REFUSED" }[job.scenario];
   const exp = Math.floor(Date.now() / 1000) + 86400;
   return {

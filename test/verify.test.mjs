@@ -11,7 +11,7 @@ import { after, before, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { DEFAULT_API_URL } from "../src/service-url.mjs";
-import { conformance, customerView, decide, escapeCommand, jobBody, md, nextDelayMs, parseApiUrl, ranSomething, readConfig, renderSummary, run, safeReportUrl, scrub } from "../src/verify.mjs";
+import { conformance, customerView, decide, errorReason, escapeCommand, jobBody, md, nextDelayMs, parseApiUrl, ranSomething, readConfig, renderSummary, run, safeReportUrl, scrub } from "../src/verify.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SHA = "0123456789abcdef0123456789abcdef01234567";
@@ -189,6 +189,30 @@ describe("pure helpers", () => {
     assert.throws(() => readConfig({ ...env, VBV_TIMEOUT_SECONDS: "1" }), /timeout-seconds/);
   });
 
+  it("accepts job-timeout-seconds from 600 to 3600 only, as the service does, and action.yml says so", () => {
+    const { env } = baseEnv({ VBV_API_URL: "https://x.example", VBV_TOKEN: "t0k3n-abcdef" });
+    const at = (v) => readConfig({ ...env, VBV_JOB_TIMEOUT_SECONDS: v }).options;
+    assert.deepEqual(at("600"), { timeout_s: 600 });
+    assert.deepEqual(at("3600"), { timeout_s: 3600 });
+    assert.deepEqual(at(""), {}); // unset: the service default
+    for (const bad of ["60", "599", "3601"]) assert.throws(() => at(bad), /'job-timeout-seconds' must be between 600 and 3600/);
+    const yml = readFileSync(join(HERE, "..", "action.yml"), "utf8");
+    assert.match(yml, /options\.timeout_s, 600 to 3600/);
+  });
+
+  it("errorReason: only for an error, only a usable message, and names the Action's own setting", () => {
+    const raw = { code: "time_limit_exceeded", message: "Set a higher timeout_s (up to 3600).", internal: "x" };
+    assert.deepEqual(errorReason(raw, "error"), { code: "time_limit_exceeded", message: "Set a higher job-timeout-seconds (up to 3600)." });
+    assert.equal(errorReason(raw, "done"), null);
+    for (const bad of [undefined, null, "text", [raw], {}, { code: "x" }, { code: "x", message: "  " }, { code: "x", message: 5 }]) {
+      assert.equal(errorReason(bad, "error"), null);
+    }
+    // a code added later still shows its message; something that is not a code is dropped
+    assert.deepEqual(errorReason({ code: "new_code", message: "m" }, "error"), { code: "new_code", message: "m" });
+    assert.deepEqual(errorReason({ code: "<b>", message: "m" }, "error"), { code: null, message: "m" });
+    assert.equal(errorReason({ code: "x", message: "m".repeat(1000) }, "error").message.length, 303); // 300 and "..."
+  });
+
   it("ranSomething (main.mjs's last-line guard, SPEC v0.11 hardening): false only when run() produced neither a verdict nor a status", () => {
     // This is the path a skipped run() takes: main.mjs's .then() receives whatever run() resolved
     // to, and an entry-point bug that made run() never execute at all would never even reach this
@@ -288,6 +312,43 @@ describe("against the stub API", () => {
     const lenient = await arm("error", { VBV_FAIL_ON: "FAIL" });
     assert.equal(lenient.outputs.decision, "pass");
     assert.ok(lenient.lines.some((l) => l.startsWith("::warning ")));
+  });
+
+  it("ERROR with a reason shows it in the log, the summary, the reason output and result.json", async () => {
+    const text = "The scan reached its time limit of 600 seconds before it finished. Set a higher job-timeout-seconds (up to 3600) and run it again.";
+    for (const [failOn, level, decision] of [["ERROR", "error", "fail"], ["FAIL", "warning", "pass"]]) {
+      const r = await arm("timelimit", { VBV_FAIL_ON: failOn });
+      assert.equal(r.outputs.verdict, "ERROR");
+      assert.equal(r.outputs.decision, decision); // the reason never changes the decision
+      assert.equal(r.outputs.reason, `verdict ERROR (fail-on: ${failOn}): ${text}`);
+      assert.ok(r.lines.some((l) => l.startsWith(`::${level} `) && l.endsWith(`(fail-on: ${failOn}): ${text}`)));
+      const row = r.summary.split("\n").filter((l) => l.startsWith("| Reason |"));
+      assert.deepEqual(row.map((l) => l.replace(/\\/g, "")), [`| Reason | ${text} (time_limit_exceeded) |`]);
+      const doc = JSON.parse(readFileSync(r.outputs["result-path"], "utf8"));
+      assert.deepEqual(doc.error_reason, { code: "time_limit_exceeded", message: text });
+      assert.equal(doc.verdict, "ERROR");
+    }
+  });
+
+  it("ERROR without a reason (an older service) works as before", async () => {
+    const r = await arm("error");
+    assert.equal(r.outputs.reason, "verdict ERROR (fail-on: ERROR)");
+    assert.doesNotMatch(r.summary, /\| Reason \|/);
+    assert.ok(!("error_reason" in JSON.parse(readFileSync(r.outputs["result-path"], "utf8"))));
+  });
+
+  it("a hostile error reason stays inert and never prints the token in the log, summary, outputs or result.json", async () => {
+    const r = await arm("badreason");
+    const raw = await (await fetch(`http://127.0.0.1:${port}/v1/jobs/${r.outputs["job-id"]}`,
+      { headers: { Authorization: `Bearer ${r.token}` } })).json(); // positive control: the stub really sends it
+    assert.ok(raw.error_reason.message.includes(r.token) && raw.error_reason.message.includes("\n::error::injected-by-reason"));
+    assert.equal(r.outputs.decision, "fail");
+    assert.ok(!r.all.includes(r.token), "token leaked");
+    assert.ok(!r.all.split("\n").some((l) => l.startsWith("::error::injected")), "workflow command injected");
+    for (const bad of ["<img", "](javascript:"]) assert.ok(!r.summary.includes(bad), `summary contains raw ${bad}`);
+    const rows = r.summary.split("\n").filter((l) => l.startsWith("| Reason |"));
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].replace(/\\\|/g, "").split("|").length, 4, "reason must stay in one table cell");
   });
 
   it("REFUSED (SPEC v0.2) fails by default, only warns under fail-on FAIL, and shows the reason", async () => {

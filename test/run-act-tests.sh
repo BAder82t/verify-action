@@ -140,6 +140,9 @@ run_arm error-verdict-default "vbvtest_error_$(nonce)" nonzero "$M" "$M" "$LOCAL
   'form=minimal .*verdict=ERROR decision=fail' 'Job failed'
 run_arm error-verdict-lenient "vbvtest_error_$(nonce)" 0 FAIL "$M" "$LOCAL" no yes \
   'form=configured .*verdict=ERROR decision=pass' '::warning' 'Job succeeded'
+run_arm error-reason "vbvtest_timelimit_$(nonce)" nonzero "$M" "$M" "$LOCAL" no yes \
+  'form=minimal .*verdict=ERROR decision=fail' '\| Reason \| The scan reached its time limit of 600 seconds' \
+  'check failed \(verdict ERROR \(fail-on: ERROR\): The scan reached its time limit' 'Job failed'
 run_arm refused-default "vbvtest_refused_$(nonce)" nonzero "$M" "$M" "$LOCAL" no yes \
   'form=minimal .*verdict=REFUSED decision=fail' '\| Reason \| commit not found at the URL \|' 'Job failed'
 run_arm refused-lenient "vbvtest_refused_$(nonce)" 0 FAIL "$M" "$LOCAL" no yes \
