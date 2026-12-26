@@ -56,6 +56,27 @@ per version, so a run cannot be tuned into passing.
 See [`action.yml`](action.yml). `token` is the only required one. `library`, `suite`, `fail-on`, `api-url`,
 `timeout-seconds`, `poll-interval-seconds` and `job-timeout-seconds` all have defaults.
 
+`job-timeout-seconds` limits the scan itself and accepts 600 to 3600 (10 minutes to 1 hour). `timeout-seconds` is how
+long the workflow waits for the scan, including any time in the queue, so keep it the larger of the two.
+
+`fail-on` decides what turns the check red:
+
+| Verdict | Meaning | `fail-on: ERROR` (default) | `fail-on: FAIL` |
+| --- | --- | --- | --- |
+| `PASS` | the library was checked and every result was within tolerance | passes | passes |
+| `FAIL` | the library was checked and a result was outside tolerance | fails | fails |
+| `ERROR` | the check could not be completed, so nothing was verified | **fails** | passes, with a warning |
+| `REFUSED` | the job was not accepted for checking, so nothing was verified | **fails** | passes, with a warning |
+
+With `fail-on: FAIL`, a green check does not mean that anything was verified. A timeout, a rejected token or an API
+error fails the check under either setting.
+
+When a scan stops before it finishes, the log and the job summary show the reason the service gives, for example that
+it reached its time limit. `result.json` carries it as `error_reason`. A scan that finishes with the verdict `ERROR`,
+for example because your library did not build, has no such reason: see its report.
+
+The default was `FAIL` up to v0.2.4. See [`CHANGELOG.md`](CHANGELOG.md) before you upgrade.
+
 ## Security
 
 The Action holds your service token and runs in your CI, so how it is pinned, what it may do and what it talks to

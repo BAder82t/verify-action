@@ -105,4 +105,12 @@ describe("release trigger", () => {
     assert.ok(fires("v0.2.1") && fires("v12.0.30"));
     assert.ok(!fires("v0.2") && !fires("v0.2.1-rc1") && !fires("main"));
   });
+  it("publishes the changelog section of the version, and the changelog states the fail-on change", () => {
+    assert.match(rel, /--notes-file "\$RUNNER_TEMP\/notes\.md"/);
+    const log = readFileSync(join(ROOT, "CHANGELOG.md"), "utf8");
+    const section = log.split(/^## /m).find((s) => s.startsWith("v0.3.0\n"));
+    assert.match(section, /Behaviour change/);
+    assert.match(section, /default of `fail-on` is now `ERROR`/);
+    assert.match(section, /fail-on: FAIL/);
+  });
 });

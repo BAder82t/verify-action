@@ -57,7 +57,7 @@ export function readConfig(env) {
   if (!LIBRARIES.has(library)) throw new ActionError("config", "input 'library' must be auto, lattigo, openfhe or custom");
   const suite = (env.VBV_SUITE ?? "").trim() || "auto";
   if (!SUITE_RE.test(suite)) throw new ActionError("config", "input 'suite' is not a valid suite name");
-  const failOn = (env.VBV_FAIL_ON ?? "").trim().toUpperCase() || "FAIL"; // SPEC v0.3 default
+  const failOn = (env.VBV_FAIL_ON ?? "").trim().toUpperCase() || "ERROR"; // same default as action.yml
   if (failOn !== "FAIL" && failOn !== "ERROR") throw new ActionError("config", "input 'fail-on' must be FAIL or ERROR");
   const reportLink = (env.VBV_REPORT_LINK ?? "").trim().toLowerCase() || "auto";
   if (!["auto", "always", "never"].includes(reportLink)) throw new ActionError("config", "input 'report-link' must be auto, always or never");
@@ -66,7 +66,7 @@ export function readConfig(env) {
   const pollS = intIn(env.VBV_POLL_INTERVAL_SECONDS, 10, 1, 300, "poll-interval-seconds");
   // options are sent only when set; omitted means "auto" on the service side (SPEC v0.3)
   const options = {};
-  if ((env.VBV_JOB_TIMEOUT_SECONDS ?? "").trim() !== "") options.timeout_s = intIn(env.VBV_JOB_TIMEOUT_SECONDS, 3600, 60, 3600, "job-timeout-seconds");
+  if ((env.VBV_JOB_TIMEOUT_SECONDS ?? "").trim() !== "") options.timeout_s = intIn(env.VBV_JOB_TIMEOUT_SECONDS, 3600, 600, 3600, "job-timeout-seconds");
   if ((env.VBV_WORST_CASE ?? "").trim() !== "") options.worst_case = parseBool(env.VBV_WORST_CASE, "worst-case");
 
   const sha = (env.GITHUB_SHA ?? "").trim().toLowerCase();
@@ -167,6 +167,17 @@ export function customerView(result) {
   return out;
 }
 
+// Why a job ended in `error`: the service's `error_reason` {code, message}, or null when it gave none (an older
+// service, or any other status). The code is kept only if it looks like one. The service names its own API field in
+// the time-limit message; a workflow author sets it as `job-timeout-seconds`, so the message says that. The message is
+// scrubbed here because it is also written to result.json.
+export function errorReason(raw, status, token) {
+  if (status !== "error" || !raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  if (typeof raw.message !== "string" || raw.message.trim() === "") return null;
+  const code = typeof raw.code === "string" && /^[a-z][a-z_]{0,39}$/.test(raw.code) ? raw.code : null;
+  return { code, message: scrub(raw.message, token).replace(/\btimeout_s\b/g, "job-timeout-seconds") };
+}
+
 // Remove the token (if present) and control characters from text that may reach a log, and cap its length.
 export function scrub(text, token, max = 300) {
   let s = String(text ?? "");
@@ -220,8 +231,8 @@ export function parseRetryAfter(value) {
   return Number.isFinite(t) ? Math.max(0, Math.min(300, (t - Date.now()) / 1000)) : 0;
 }
 
-// The pass/fail decision. FAIL always fails. ERROR and REFUSED fail unless fail-on is FAIL. Anything the action
-// cannot interpret fails (fail closed).
+// The pass/fail decision. FAIL always fails. ERROR and REFUSED (nothing was verified) fail too, unless the workflow
+// asks for fail-on: FAIL. Anything the action cannot interpret fails (fail closed).
 export function decide(verdict, failOn) {
   if (verdict === "PASS") return { pass: true, level: "notice" };
   if (verdict === "FAIL") return { pass: false, level: "error" };
@@ -275,7 +286,8 @@ export function renderSummary(o) {
   L.push("", "| Field | Value |", "| --- | --- |");
   L.push(`| Job | ${md(o.jobId)} |`);
   L.push(`| Status | ${md(o.status)} |`);
-  if (r.reason) L.push(`| Reason | ${md(r.reason)} |`);
+  if (o.errorReason) L.push(`| Reason | ${md(o.errorReason.message, 400)}${o.errorReason.code ? ` (${md(o.errorReason.code)})` : ""} |`);
+  else if (r.reason) L.push(`| Reason | ${md(r.reason)} |`);
   const detected = o.library === "auto" && r.library ? " (detected)" : "";
   L.push(`| Library | ${md(r.library ?? o.library)}${detected} |`);
   if (r.library_version !== undefined) L.push(`| Library version | ${md(r.library_version)} |`);
@@ -389,7 +401,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export async function run(env, io) {
   const log = io.log;
   const started = io.now();
-  const out = { status: null, verdict: null, jobId: null, result: null, reportUrl: null, error: null, kind: null };
+  const out = { status: null, verdict: null, jobId: null, result: null, reportUrl: null, errorReason: null, error: null, kind: null };
   // Defence in depth: GitHub already masks values that come from `secrets.*`; this also masks a token that was
   // passed some other way. The runner consumes this command and does not print it.
   const tok = env.VBV_TOKEN || "";
@@ -445,6 +457,7 @@ export async function run(env, io) {
           out.verdict = st === "error" ? (VERDICTS.has(v) ? v : "ERROR") : v;
           if (!VERDICTS.has(out.verdict)) throw new ActionError("protocol", `job ${out.jobId} finished without a valid verdict`);
           if (out.result && out.result.job_id && out.result.job_id !== out.jobId) throw new ActionError("protocol", "result belongs to a different job");
+          out.errorReason = errorReason(r.json.error_reason, st, cfg.token);
           out.reportUrl = safeReportUrl(r.json.report_url, cfg.apiUrl);
           out.reportRejected = r.json.report_url != null && out.reportUrl === null;
           break;
@@ -479,7 +492,8 @@ function finish(out, cfg, env, io) {
     const dir = join(env.RUNNER_TEMP || io.tmpdir(), "vaultbytes-verify", out.jobId);
     io.mkdir(dir);
     resultPath = join(dir, "result.json");
-    const doc = out.result || { job_id: out.jobId, verdict: out.verdict, note: "the service returned no result summary" };
+    const doc = { ...(out.result || { job_id: out.jobId, verdict: out.verdict, note: "the service returned no result summary" }) };
+    if (out.errorReason) doc.error_reason = out.errorReason;
     io.writeFile(resultPath, JSON.stringify(doc, null, 2) + "\n");
   }
 
@@ -491,9 +505,10 @@ function finish(out, cfg, env, io) {
   if (env.GITHUB_STEP_SUMMARY) io.append(env.GITHUB_STEP_SUMMARY, scrubMultiline(summary, token));
 
   const gated = out.verdict === "ERROR" || out.verdict === "REFUSED"; // the only verdicts fail-on changes
+  const why = out.errorReason ? `: ${out.errorReason.message}` : "";
   const reason = out.error
     ? `${out.kind}: ${out.error}`
-    : `verdict ${out.verdict}${gated ? ` (fail-on: ${failOn})` : ""}`;
+    : `verdict ${out.verdict}${gated ? ` (fail-on: ${failOn})` : ""}${why}`;
   const outputs = {
     "job-id": out.jobId || "",
     status: out.status || "",
@@ -508,7 +523,7 @@ function finish(out, cfg, env, io) {
   }
   const title = "VaultBytes Verify";
   if (out.error) io.log(`::error title=${title}::${escapeCommand(scrub(out.error, token, 400))}`);
-  else io.log(`::${d.level} title=${title}::${escapeCommand(`verdict ${out.verdict} for job ${out.jobId}${gated ? ` (fail-on: ${failOn})` : ""}`)}`);
+  else io.log(`::${d.level} title=${title}::${escapeCommand(scrub(`verdict ${out.verdict} for job ${out.jobId}${gated ? ` (fail-on: ${failOn})` : ""}${why}`, token, 500))}`);
   return outputs;
 }
 

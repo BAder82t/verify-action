@@ -27,6 +27,14 @@ jobs:
         run: |
           [ "$(git cat-file -t "refs/tags/${TAG}")" = "tag" ] || { echo "::error::${TAG} is a lightweight tag; use an annotated, signed tag"; exit 1; }
           node --test test/verify.test.mjs test/supply-chain.test.mjs
+      - name: Take this version's section of CHANGELOG.md for the release notes
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          awk -v h="## ${TAG}" '$0 == h {on = 1; next} /^## / {on = 0} on' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md" || { echo "::error::CHANGELOG.md has no section '## ${TAG}'"; exit 1; }
+          printf '\n---\n\nPin this release by its commit SHA: %s. Verify with: `gh attestation verify verify-action-%s.tar.gz --repo %s`\n' \
+            "$GITHUB_SHA" "$TAG" "$GITHUB_REPOSITORY" >> "$RUNNER_TEMP/notes.md"
       - name: Build the archive and its checksum
         env:
           TAG: ${{ github.ref_name }}
@@ -44,5 +52,5 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           gh release create "${TAG}" --verify-tag --title "${TAG}" \
-            --notes "Pin this release by its commit SHA: ${GITHUB_SHA}. Verify with: gh attestation verify verify-action-${TAG}.tar.gz --repo ${GITHUB_REPOSITORY}" \
+            --notes-file "$RUNNER_TEMP/notes.md" \
             "verify-action-${TAG}.tar.gz" "verify-action-${TAG}.tar.gz.sha256"
